@@ -93,6 +93,7 @@ def tables_of(declared: Iterable[Recipe]) -> dict[str, dict]:
             i.name: dict(i.request_defaults) for i in llm if i.request_defaults
         },
         "MODEL_SPEC_TYPE": given("spec_type"),
+        "MODEL_SPEC_DRAFT_N_MAX": given("spec_draft_n_max"),
         "MODEL_PARALLEL": given("parallel"),
         "MODEL_UBATCH_SIZE": given("ubatch_size"),
         "MODEL_LOOP_GUARD": given("loop_guard"),
@@ -343,6 +344,14 @@ MODEL_LOOP_GUARD: dict[str, bool] = {}
 DEFAULT_SPEC_TYPE: str | None = None
 MODEL_SPEC_TYPE: dict[str, str] = {}
 
+# Some conversions ship the MTP head as a file of its own rather than inside
+# the GGUF (ggml-org's Qwen4 ones: `mtp-*.gguf`). The recipe declares it as
+# weights.parts.draft, which goes to -md, and `draft-mtp` drafts from it; a
+# GGUF with the head built in needs no part. params.spec_draft_n_max caps the
+# tokens drafted per step (--spec-draft-n-max): measured on Qwen4-35B-A3B,
+# 2 accepted 44% of drafts for +15% generation speed.
+MODEL_SPEC_DRAFT_N_MAX: dict[str, int] = {}
+
 # params.ready_timeout: seconds a llama-server start may take. Mapping a GGUF
 # from page cache takes seconds and from an NVMe a 22 GB one takes about ten;
 # a spinning disk or a network share takes minutes. The wait used to be a
@@ -362,6 +371,7 @@ _TABLES: dict[str, dict] = {
     "MODEL_CHAT_TEMPLATE_FILE": MODEL_CHAT_TEMPLATE_FILE,
     "MODEL_REQUEST_DEFAULTS": MODEL_REQUEST_DEFAULTS,
     "MODEL_SPEC_TYPE": MODEL_SPEC_TYPE,
+    "MODEL_SPEC_DRAFT_N_MAX": MODEL_SPEC_DRAFT_N_MAX,
     "MODEL_PARALLEL": MODEL_PARALLEL,
     "MODEL_UBATCH_SIZE": MODEL_UBATCH_SIZE,
     "MODEL_LOOP_GUARD": MODEL_LOOP_GUARD,
@@ -440,6 +450,10 @@ class LlamaCppConfig:
     reasoning_budget: int | None = None
     # llama.cpp --spec-type. None = no speculative decoding.
     spec_type: str | None = None
+    # llama.cpp -md, the draft model. None = none, or take the registry's.
+    draft_model: str | None = None
+    # llama.cpp --spec-draft-n-max. None = llama.cpp's default.
+    spec_draft_n_max: int | None = None
     # llama.cpp --chat-template-file. None = the GGUF's own template.
     chat_template_file: str | None = None
 
@@ -472,6 +486,8 @@ class LlamaCppConfig:
             self.ubatch_size = MODEL_UBATCH_SIZE.get(self.model, DEFAULT_UBATCH_SIZE)
         if self.spec_type is None:
             self.spec_type = MODEL_SPEC_TYPE.get(self.model, DEFAULT_SPEC_TYPE)
+        if self.spec_draft_n_max is None:
+            self.spec_draft_n_max = MODEL_SPEC_DRAFT_N_MAX.get(self.model)
         if self.chat_template_file is None:
             self.chat_template_file = MODEL_CHAT_TEMPLATE_FILE.get(
                 self.model, DEFAULT_CHAT_TEMPLATE_FILE
@@ -485,6 +501,13 @@ class LlamaCppConfig:
             self.mmproj = recipe.mmproj if recipe else None
         if self.mmproj:
             self.mmproj = resolve_path(self.mmproj)
+        if self.draft_model is None:
+            from giq.registry import get_recipe
+
+            recipe = get_recipe(self.model)
+            self.draft_model = recipe.draft if recipe else None
+        if self.draft_model:
+            self.draft_model = resolve_path(self.draft_model)
         if self.parallel is None:
             self.parallel = MODEL_PARALLEL.get(self.model, DEFAULT_PARALLEL)
         if self.alias is None:
@@ -583,6 +606,10 @@ class LlamaCppAdapter(ServedLLM):
             cmd += ["--reasoning-budget", str(self.config.reasoning_budget)]
         if self.config.spec_type:
             cmd += ["--spec-type", self.config.spec_type]
+        if self.config.draft_model:
+            cmd += ["-md", self.config.draft_model]
+        if self.config.spec_draft_n_max:
+            cmd += ["--spec-draft-n-max", str(self.config.spec_draft_n_max)]
         if self.config.mmproj:
             # Without this the weights load and serve text; image parts in a
             # request are accepted and then quietly ignored by the model.

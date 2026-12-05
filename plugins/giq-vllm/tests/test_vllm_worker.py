@@ -253,6 +253,20 @@ def test_a_declared_chat_template_reaches_the_command_line(tmp_path, monkeypatch
     assert argv_value(cmd, "--chat-template") == str(tmp_path / "qwen-fixed.jinja")
 
 
+def test_remote_code_and_the_indexer_cache_type_are_opt_in(tmp_path):
+    """Neither reaches the command line unless the recipe asks: one runs the
+    checkpoint's code in the engine, the other is a flag older vllms reject."""
+    weights = make_checkpoint(tmp_path)
+    cmd = worker_for(make_recipe(weights, "interactive")).build_command()
+    assert "--trust-remote-code" not in cmd
+    assert "--attention-config.indexer_kv_dtype" not in cmd
+
+    recipe = make_recipe(weights, "interactive", trust_remote_code=True, indexer_kv_dtype="fp8")
+    cmd = worker_for(recipe).build_command()
+    assert "--trust-remote-code" in cmd
+    assert argv_value(cmd, "--attention-config.indexer_kv_dtype") == "fp8"
+
+
 # --- the environment -----------------------------------------------------------------
 
 
@@ -714,12 +728,20 @@ def test_prepare_builds_the_gemm_modules_for_the_arch(monkeypatch):
     monkeypatch.setattr(vllm, "user_systemd_available", lambda: True)
     cmd = vllm.prepare_command("12.0", "40G", python="/env/bin/python")
     assert cmd[0] == "systemd-run" and "MemoryMax=40G" in cmd
-    assert cmd[-2:] == ["gen_gemm_sm120_module", "gen_gemm_sm120_module_cutlass_fp4"]
+    assert cmd[-3:] == [
+        "gen_gemm_sm120_module",
+        "gen_gemm_sm120_module_cutlass_fp4",
+        "fused_moe:gen_cutlass_fused_moe_sm120_module",
+    ]
     assert vllm.prepare_modules("10.0") == (
         "gen_gemm_sm100_module",
         "gen_gemm_sm100_module_cutlass_fp4",
+        "fused_moe:gen_cutlass_fused_moe_sm100_module",
     )
-    assert vllm.prepare_modules("10.3")[1] == "gen_gemm_sm103_module_cutlass_fp4"
+    assert vllm.prepare_modules("10.3")[1:] == (
+        "gen_gemm_sm103_module_cutlass_fp4",
+        "fused_moe:gen_cutlass_fused_moe_sm103_module",
+    )
     with pytest.raises(VLLMConfigError):
         vllm.prepare_modules("8.9")
 

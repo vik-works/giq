@@ -544,6 +544,10 @@ class VllmAdapter(ServedLLM):
             # A multimodal checkpoint served as text: the vision tower is not
             # loaded, and its memory profile does not eat into the budget.
             cmd += ["--language-model-only"]
+        if p.trust_remote_code:
+            cmd += ["--trust-remote-code"]
+        if p.indexer_kv_dtype:
+            cmd += ["--attention-config.indexer_kv_dtype", p.indexer_kv_dtype]
         if p.reasoning_parser:
             cmd += ["--reasoning-parser", p.reasoning_parser]
         if p.tool_call_parser:
@@ -906,11 +910,27 @@ class VllmAdapter(ServedLLM):
 # minutes each and 20+ GB of RAM at two jobs — and vllm builds them on first
 # use, inside whatever request or start happens to come first. Preparing them
 # once, under the same ceiling, keeps that out of serving. The generator names
-# are FlashInfer's (flashinfer.jit.gemm.core).
+# are FlashInfer's: bare ones from flashinfer.jit.gemm.core, `module:name`
+# ones from that module under flashinfer.jit.
+#
+# The fused MoE module serves NVFP4 mixture-of-experts checkpoints (Qwen4's
+# experts). It is the largest of them — 97 CUTLASS files — and the one a start
+# cannot afford: the engine already holds its weights' host-side tables (20 GB
+# for Qwen4's n-gram embedding) when it begins compiling. Measured on an RTX
+# 5090: built alone at two jobs inside a 20 GB cap, it finished; started
+# beside a loaded Qwen4 at four jobs, it ran a 61 GB machine out of memory.
 
 PREPARE_MODULES: dict[int, tuple[str, ...]] = {
-    12: ("gen_gemm_sm120_module", "gen_gemm_sm120_module_cutlass_fp4"),
-    10: ("gen_gemm_sm100_module", "gen_gemm_sm100_module_cutlass_fp4"),
+    12: (
+        "gen_gemm_sm120_module",
+        "gen_gemm_sm120_module_cutlass_fp4",
+        "fused_moe:gen_cutlass_fused_moe_sm120_module",
+    ),
+    10: (
+        "gen_gemm_sm100_module",
+        "gen_gemm_sm100_module_cutlass_fp4",
+        "fused_moe:gen_cutlass_fused_moe_sm100_module",
+    ),
 }
 
 
@@ -918,7 +938,11 @@ def prepare_modules(capability: str) -> tuple[str, ...]:
     major, _, minor = capability.partition(".")
     if major == "10" and minor.startswith("3"):
         # B300 has its own FP4 GEMM; the groupwise module is shared with sm_100.
-        return ("gen_gemm_sm100_module", "gen_gemm_sm103_module_cutlass_fp4")
+        return (
+            "gen_gemm_sm100_module",
+            "gen_gemm_sm103_module_cutlass_fp4",
+            "fused_moe:gen_cutlass_fused_moe_sm103_module",
+        )
     modules = PREPARE_MODULES.get(int(major))
     if modules is None:
         raise VLLMConfigError(
@@ -936,10 +960,10 @@ def prepare_modules(capability: str) -> tuple[str, ...]:
 # vllm would rebuild them on its first start — ninja knows, a file test does
 # not.
 _PREPARE_SCRIPT = r"""
-import os, subprocess, sys, time
-from flashinfer.jit.gemm import core
+import importlib, os, subprocess, sys, time
 for gen in sys.argv[1:]:
-    spec = getattr(core, gen)()
+    module, _, name = gen.rpartition(":")
+    spec = getattr(importlib.import_module("flashinfer.jit." + (module or "gemm.core")), name)()
     lib = spec.get_library_path()
     before = lib.stat().st_mtime if lib.exists() else None
     print(f"{spec.name}: checking ({gen}) ...", flush=True)

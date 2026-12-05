@@ -97,6 +97,15 @@ class VllmParams(EngineParams):
     enforce_eager: bool = False
     reasoning_parser: Ident | None = None
     tool_call_parser: Ident | None = None
+    # Let vllm import the checkpoint's own Python files. Qwen4 renders its chat
+    # protocol in Python (a tokenizer class shipped with the weights) rather
+    # than in a Jinja template, and vllm refuses to load it otherwise. That
+    # code runs in the engine process, which is why it is opt-in per recipe
+    # and only sensible with weights.revision pinned.
+    trust_remote_code: bool = False
+    # Element type of the sparse-attention indexer's key cache (Qwen4's QSA
+    # layers). Unset keeps vllm's bf16; fp8 halves that part of the KV pool.
+    indexer_kv_dtype: Literal["fp8"] | None = None
     # A Jinja chat template file, resolved like weights.path (relative to
     # GIQ_MODELS_DIR, `~`/absolute as written). Replaces the checkpoint's own
     # chat_template.jinja. Unset = the checkpoint's template.

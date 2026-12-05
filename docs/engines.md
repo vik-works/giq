@@ -482,9 +482,12 @@ toolkit plays no part — giq points `CUDA_HOME` at the env's `nvidia/cu13`.
 
 ### Prepare once: `giq prepare vllm`
 
-FlashInfer's NVFP4 and FP8 GEMM modules take minutes to build and more than
-20 GB of RAM, and vllm would build them inside the first start. Build them
-ahead of time, once per machine and vllm version:
+FlashInfer's NVFP4 and FP8 GEMM modules, and the fused MoE module NVFP4
+mixture-of-experts checkpoints run on (97 CUTLASS files), take minutes to
+build and more than 20 GB of RAM, and vllm would build them inside the first
+start — next to a model already loaded, whose host-side tables (Qwen4's
+20 GB n-gram embedding) leave the compile no room. Build them ahead of time,
+once per machine and vllm version:
 
 ```bash
 giq prepare vllm             # every card, once per distinct compute capability
@@ -510,7 +513,9 @@ pause giq first if it is serving:
 
 ```bash
 giq prepare vllm --gpu 0 --recipe qwen3.8-27b-nvfp4 --recipe qwen3.8-27b-nvfp4-chat
-``` Compute capability 12.0 (RTX 50,
+```
+
+Compute capability 12.0 (RTX 50,
 RTX PRO 6000 Blackwell) builds the `12.0f` family target; 10.x (B200, B300)
 the `sm_100` modules. The kernels land in `$GIQ_HOME/cache/.cache/flashinfer`
 (without a cache dir, `~/.cache/flashinfer`), where the server finds them.
@@ -558,7 +563,9 @@ guard needs llama-server's control endpoint and does nothing on vllm.
 | `kv_cache_dtype` | `auto`, `fp8`, `fp8_e4m3`, `fp8_e5m2` |
 | `speculative` | `{method: mtp, tokens: N}` — drafts with the checkpoint's own MTP head; refused for weights without one |
 | `enforce_eager` | Skip CUDA graphs: faster start, slower decoding |
-| `reasoning_parser`, `tool_call_parser` | vllm's parser names (`qwen3`, `qwen3_coder`); a tool parser turns on automatic tool choice |
+| `reasoning_parser`, `tool_call_parser` | vllm's parser names (`qwen3`, `qwen3_coder`, `qwen4`); a tool parser turns on automatic tool choice |
+| `trust_remote_code` | Let vllm import the checkpoint's own Python files (Qwen4's tokenizer renders its chat protocol in Python). The code runs in the engine process: pin `weights.revision` with it. Default off |
+| `indexer_kv_dtype` | `fp8` stores the sparse-attention indexer's keys (Qwen4) at half the size; unset keeps vllm's bf16 |
 | `chat_template_file` | Jinja file under `GIQ_MODELS_DIR` replacing the checkpoint's own template; unset = the checkpoint's own ([Chat templates](#chat-templates)) |
 | `structured_outputs` | Constrained decoding for `json_schema` requests: `{backend: xgrammar\|guidance\|auto, disable_any_whitespace: bool}`. Defaults to `{xgrammar, true}` — vllm's own default (`auto`, free whitespace) lets a large schema diverge into an unbounded whitespace run that never closes the object |
 | `memory_max` | RAM ceiling of the engine process (default `40G`; `null` = none) |

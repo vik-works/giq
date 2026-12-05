@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: 2026 vikworks UG (haftungsbeschränkt)
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Qwen4-35B-A3B: a mixture of experts (256 routed experts plus one shared,
+# eight active, about 3B active parameters) over 40 layers, 30 of them Gated
+# DeltaNet and 10 full attention, with a vision encoder and an MTP head. The
+# GGUF is ggml-org's Q4_K_M, in three shards; the projector and the MTP head
+# come as files of their own.
+#
+# A 20.5B-parameter n-gram embedding table rides along with the weights.
+# llama.cpp's default --lazy-mode auto keeps it out of VRAM and reads it
+# from the mapped file, which is why a 35B model fits a 32 GB card at 256k.
+#
+# The architecture is new in llama.cpp: it needs a build with qwen4_moe
+# (ggml-org #33626); an older llama-server refuses the GGUF at load.
+# Measured on build 12994.
+#
+# The MTP head drafts two tokens per step (draft-mtp from the `draft` part):
+# 44% of the drafts accepted, 212 against 184 tok/s generating, prefill about
+# 10% slower, 2.1 GB more VRAM at 128k. Unlike Qwen3.8's, the speedup holds
+# with the projector loaded, so one recipe serves vision and the draft.
+#
+# Qwen's sampling guidance is temperature 1.0, top_p 0.95, top_k 20;
+# openai_compat always sends a temperature, so only top_k is a request
+# default here.
+#
+# The template's reasoning effort is off, low, high or xhigh, high by
+# default; a caller picks another per request with a top-level
+# `reasoning_effort`, which llama-server hands to the template. On a
+# regulation-analysis set and an agentic modelling set xhigh scored the same
+# as high within run-to-run noise and took about 1.5x as long, so the
+# default stays high. enable_thinking false needs effort off: the template
+# refuses the pair "enable_thinking false, effort high" as conflicting.
+name: qwen4-35b-a3b
+modalities: [llm]
+engine: llama.cpp
+label: Qwen4 35B-A3B
+detail: "chat + vision · 256k ctx"
+weights:
+  path: ggml-org-Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf
+  source: hf:ggml-org/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf
+  revision: 06c1bf24df22f0045948928730f4ac8169a81f30
+  format: gguf
+  licence: apache-2.0
+  parts:
+    # Q8_0 projector, 614 MB.
+    mmproj:
+      path: ggml-org-Qwen4-35B-A3B-GGUF/mmproj-Qwen4-35B-A3B-Q8_0.gguf
+      source: hf:ggml-org/Qwen4-35B-A3B-GGUF/mmproj-Qwen4-35B-A3B-Q8_0.gguf
+      revision: 06c1bf24df22f0045948928730f4ac8169a81f30
+    # The MTP head, Q8_0, 2.0 GB.
+    draft:
+      path: ggml-org-Qwen4-35B-A3B-GGUF/mtp-Qwen4-35B-A3B-Q8_0.gguf
+      source: hf:ggml-org/Qwen4-35B-A3B-GGUF/mtp-Qwen4-35B-A3B-Q8_0.gguf
+      revision: 06c1bf24df22f0045948928730f4ac8169a81f30
+capabilities: [chat, vision]
+params:
+  # Peak VRAM on an RTX 5090, q8_0 KV, one slot, projector loaded (MiB):
+  #
+  #   ctx     plain    draft-mtp
+  #   128k   23,760       25,908
+  #   256k                28,670
+  #
+  # Only the 10 full-attention layers keep a KV cache, so the full context
+  # costs 2.7 GB over 128k.
+  ctx_size: 262144
+  cache_type_k: q8_0
+  cache_type_v: q8_0
+  reasoning: "on"
+  spec_type: draft-mtp
+  spec_draft_n_max: 2
+request_defaults:
+  top_k: 20
+vram:
+  # Measured 28.0 GiB peak (28,670 MiB) at the parameters above: a
+  # 116k-token record lookup, a 700-line count with thinking on and off,
+  # and one small image, all answered right.
+  gb: 28.5
+  measured: true
+  measured_on: NVIDIA GeForce RTX 5090
+max_batch: 32

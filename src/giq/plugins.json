@@ -31,7 +31,8 @@
       "modalities": [],
       "recipes": [
         "qwen3.8-27b-nvfp4",
-        "qwen3.8-27b-nvfp4-chat"
+        "qwen3.8-27b-nvfp4-chat",
+        "qwen4-35b-a3b-nvfp4"
       ],
       "needs": "vllm's own interpreter, set up once: cd envs/vllm && uv sync; then giq prepare vllm"
     },

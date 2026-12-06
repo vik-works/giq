@@ -1,0 +1,78 @@
+# SPDX-FileCopyrightText: 2026 vikworks UG (haftungsbeschränkt)
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Qwen4-35B-A3B for several callers at once: RadixArk's NVFP4 checkpoint
+# (ModelOpt 0.48), the routed experts in NVFP4 with FP8 block scales, the
+# 20.5B-parameter n-gram embedding in FP8, everything else — attention,
+# shared experts, router, embeddings, lm_head, the MTP layer, vision —
+# unchanged BF16. vllm keeps the n-gram table in host memory, so the card
+# holds about 25 GiB of weights.
+#
+# Checked against Qwen's official FP8 release before use: the 1,256 tensors
+# both keep in BF16 are byte-identical; every routed expert, dequantized,
+# differs from the official one by NVFP4 rounding alone (relative error 0.09
+# ± 0.01, uniform across layers; one rarely routed expert at 0.28, a
+# calibration artefact); the checkpoint's Python tokenizer renders the same
+# token ids as the official one for chat, tool calls and every reasoning
+# effort. Its code runs in the engine (trust_remote_code), so the revision
+# is pinned.
+#
+# Needs a vllm with Qwen4's renderer and its qwen4 reasoning and tool
+# parsers (vllm PR #71659). No release carries them yet — 0.35.0rc1 was cut
+# before the merge — and envs/vllm pins 0.30, so until a release does,
+# GIQ_VLLM_PYTHON (or `engines: vllm:` in config.yaml) points at an env
+# with a vllm nightly; an older vllm cannot serve it. It also needs
+# FlashInfer's fused MoE kernel, which `giq prepare vllm` builds; started
+# without it, the engine compiles 97 CUTLASS files beside the loaded model.
+#
+# Text only: served as a language model, the vision tower stays unloaded and
+# the KV pool gains about 0.9 GiB. The llama.cpp recipe qwen4-35b-a3b keeps
+# vision and 256k for a single caller.
+#
+# Measured on an RTX 5090, vllm 0.35.0rc1.dev272, one stream: 287-303 tok/s
+# with MTP drafting two tokens, 167 without — the head is worth +75% here,
+# far more than on llama.cpp. Under parallel load (regulation-analysis
+# requests, ~4k tokens out each, the pool then 110k tokens): 280 tok/s for
+# one caller, 826 in total for four (228 each), 874 for eight, where the
+# pool ran full and first tokens waited 15 s. Answers scored the same at
+# every load. An agentic modelling set passed 36/38 and 37/38 tasks, as the
+# official FP8 did.
+name: qwen4-35b-a3b-nvfp4
+modalities: [llm]
+engine: vllm
+label: Qwen4 35B-A3B NVFP4
+detail: "chat · vllm · MTP · several callers · 128k ctx"
+weights:
+  path: RadixArk-Qwen4-35B-A3B-NVFP4
+  source: hf:RadixArk/Qwen4-35B-A3B-NVFP4
+  revision: 7d83fac3c8f038eebf69d6373e332853fb5001a7
+  format: modelopt
+  licence: apache-2.0
+capabilities: [chat]
+params:
+  speculative: {method: mtp, tokens: 2}
+  # Measured at these settings (64k window): weights 24.0 GiB, non-torch
+  # 0.35, CUDA graphs 0.35, 1.19 GiB held for a 4096-token step's
+  # activations — vram.overhead_gb below. A 4.5G pool holds ~170k fp8
+  # tokens (200k in 5.3 GiB), one full 128k request with room beside it,
+  # and fills a 32 GB card to within ~1 GiB.
+  max_num_batched_tokens: 4096
+  kv_cache_memory: 4.5G
+  max_model_len: 131072
+  max_num_seqs: 8
+  kv_cache_dtype: fp8
+  indexer_kv_dtype: fp8
+  trust_remote_code: true
+  reasoning_parser: qwen4
+  tool_call_parser: qwen4
+# Qwen's sampling guidance is temperature 1.0, top_p 0.95, top_k 20; the
+# caller's temperature always arrives, top_k is supplied.
+request_defaults:
+  top_k: 20
+# The parts are measured; their sum was not observed through giq.
+vram:
+  weights_gb: 24.0
+  overhead_gb: 2.0
+  measured: false
+max_batch: 32

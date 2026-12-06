@@ -636,3 +636,14 @@ vram:
   measured: false            # the sum was not observed at this budget
 max_batch: 32
 ```
+
+`qwen4-35b-a3b-nvfp4` serves RadixArk's NVFP4 Qwen4-35B-A3B
+(`RadixArk/Qwen4-35B-A3B-NVFP4`, revision pinned) to several callers at
+once: text only, a 128k window, MTP drafting two tokens. Its checkpoint
+renders the chat protocol with its own Python tokenizer, so the recipe sets
+`trust_remote_code`. It needs a vllm with Qwen4's renderer and parsers,
+which no release carries yet while `envs/vllm` pins 0.30: build an env with
+a vllm nightly and point `GIQ_VLLM_PYTHON` (or `engines: vllm:` in
+`config.yaml`) at its interpreter, then run `giq prepare vllm` there — the fused MoE kernel it
+builds is the one this checkpoint runs on. For one caller, vision and a
+256k window, the llama.cpp recipe `qwen4-35b-a3b` serves the same model.

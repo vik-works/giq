@@ -31,15 +31,14 @@
 # the KV pool gains about 0.9 GiB. The llama.cpp recipe qwen4-35b-a3b keeps
 # vision and 256k for a single caller.
 #
-# Measured on an RTX 5090, vllm 0.35.0rc1.dev272, one stream: 287-303 tok/s
-# with MTP drafting two tokens, 167 without — the head is worth +75%. Under
-# parallel load (regulation-analysis requests, ~4k tokens out each; vision
-# loaded and a 110k-token pool then, not this recipe's 151k): 280 tok/s for
-# one caller, 826 in total for four (228 each), 874 for eight, where the
-# pool ran full and first tokens waited 15 s. llama.cpp's Q4 with its MTP
-# head did 265 tok/s for one caller on the same load. Answers scored the same at
-# every load. An agentic modelling set passed 36/38 and 37/38 tasks, as the
-# official FP8 did.
+# Measured through giq on an RTX 5090, vllm 0.35.0rc1.dev272, regulation-
+# analysis requests of ~4k tokens out each: 301 tok/s for one caller (167
+# without the MTP head), 892 in total for four (238 each), 1,184 for eight,
+# whose first tokens then waited 3.6 s at the median, 14 s at p95, for the
+# pool. Answers scored the same at every load. llama.cpp's Q4 with its MTP
+# head did 265 tok/s for one caller on the same load. A 119k-token prompt
+# was read in 5 s and its one planted line found. An agentic modelling set
+# passed 36/38 and 37/38 tasks, as the official FP8 did.
 name: qwen4-35b-a3b-nvfp4
 modalities: [llm]
 engine: vllm
@@ -54,14 +53,12 @@ weights:
 capabilities: [chat]
 params:
   speculative: {method: mtp, tokens: 2}
-  # Measured at these settings but a 64k window: weights 24.0 GiB,
-  # non-torch 0.35, CUDA graphs 0.35, 1.19 GiB held for a 4096-token step's
-  # activations — vram.overhead_gb below. A 4G pool holds ~151k fp8 tokens
-  # (200k in 5.3 GiB), one full 128k request with room beside it. vllm's
-  # start check then wants ~29.5 GiB of a 5090 free, about 1 GiB of slack
-  # on a card that also drives a display.
+  # The pool holds 203k fp8 tokens: a full 128k request with room beside
+  # it, or eight ~25k ones. 4G (270k) took eight callers to 1,280 tok/s with
+  # first tokens in 0.4 s, but peaked at 30.7 GiB, more than giq's gate
+  # finds free on a 5090 that also drives a display.
   max_num_batched_tokens: 4096
-  kv_cache_memory: 4G
+  kv_cache_memory: 3G
   max_model_len: 131072
   max_num_seqs: 8
   kv_cache_dtype: fp8
@@ -73,9 +70,12 @@ params:
 # caller's temperature always arrives, top_k is supplied.
 request_defaults:
   top_k: 20
-# The parts are measured; their sum was not observed through giq.
+# Measured 29.41 GiB peak (30,112 MiB) for the engine through the loads
+# and the long prompt above; vllm reports 24.0 GiB of weights and 0.35 of
+# CUDA graphs, the rest is activations and CUDA's own.
 vram:
   weights_gb: 24.0
-  overhead_gb: 2.0
-  measured: false
+  overhead_gb: 2.5
+  measured: true
+  measured_on: NVIDIA GeForce RTX 5090
 max_batch: 32

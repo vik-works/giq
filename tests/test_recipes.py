@@ -89,6 +89,8 @@ def test_only_the_parameters_written_count_as_given(tmp_path):
         ("params:\n  chat_template_file: --evil.jinja\n", "chat_template_file"),
         ("capabilities: [vision]\n", "mmproj"),
         ("params:\n  mmproj: proj.gguf\n", "vision"),
+        ("params:\n  spec_draft_n_max: 2\n", "needs params.spec_type"),
+        ("params:\n  spec_type: draft-mtp\n  spec_draft_n_max: 0\n", "spec_draft_n_max"),
         ("profile: interactive\n", "profile"),
         ("residency:\n  gpu: '1'\n", "gpu.bind"),
         ("residency:\n  default_policy: pinned\n", "disagrees"),
@@ -116,6 +118,16 @@ def test_the_projector_is_a_part(tmp_path):
     weights = GGUF + "  parts:\n    mmproj: some-GGUF/mmproj-F16.gguf\n"
     recipe = load_file(_write(tmp_path, "a.yaml", _llm(weights, "capabilities: [vision]\n")))
     assert recipe.mmproj == "some-GGUF/mmproj-F16.gguf" and recipe.vision
+
+
+def test_a_draft_model_is_a_part_that_needs_a_spec_type(tmp_path):
+    weights = GGUF + "  parts:\n    draft: some-GGUF/mtp-Q8_0.gguf\n"
+    recipe = load_file(
+        _write(tmp_path, "a.yaml", _llm(weights, "params:\n  spec_type: draft-mtp\n"))
+    )
+    assert recipe.draft == "some-GGUF/mtp-Q8_0.gguf"
+    with pytest.raises(ValueError, match="needs params.spec_type"):
+        load_file(_write(tmp_path, "b.yaml", _llm(weights)))
 
 
 def test_a_projector_given_as_a_parameter_still_loads_as_the_part(tmp_path, caplog):

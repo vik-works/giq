@@ -406,6 +406,20 @@ def test_a_declared_ubatch_reaches_the_command_line():
     assert cmd[cmd.index("--mmproj") + 1].endswith("mmproj-Inkling-2-Mini-Q8_0.gguf")
 
 
+def test_a_draft_part_reaches_the_command_line():
+    """The MTP head a conversion ships as a file of its own goes to -md, with
+    the draft length beside it; a recipe without one passes neither."""
+    cmd = LlamaCppAdapter(
+        LlamaCppConfig(model="qwen4-35b-a3b", model_path="/tmp/x.gguf")
+    ).build_command()
+    assert cmd[cmd.index("--spec-type") + 1] == "draft-mtp"
+    assert cmd[cmd.index("-md") + 1].endswith("mtp-Qwen4-35B-A3B-Q8_0.gguf")
+    assert cmd[cmd.index("--spec-draft-n-max") + 1] == "2"
+
+    plain = LlamaCppAdapter(LlamaCppConfig(model="qwen3.8-27b", model_path="/tmp/x.gguf"))
+    assert not {"-md", "--spec-draft-n-max"} & set(plain.build_command())
+
+
 # --- repetition control ------------------------------------------------------
 #
 # Before this, giq sent three sampler fields and no others, so llama.cpp's
@@ -841,7 +855,12 @@ def test_the_speculative_flag_reaches_the_command_line(mtp_pair):
 #
 # So the invariant is "not by accident" rather than "never": a model that pairs
 # them must be listed here, with the measurement that justifies it.
-SPEC_TYPE_WITH_VISION_ALLOWED: set[str] = set()
+#
+# qwen4-35b-a3b (Q4_K_M, the MTP head as a draft file, build 12994, 128k, q8_0
+# KV, projector loaded, an 800-token essay): 184 tok/s plain, 212 tok/s with
+# draft-mtp at --spec-draft-n-max 2, 44% of drafts accepted. The speedup holds
+# with vision on.
+SPEC_TYPE_WITH_VISION_ALLOWED: set[str] = {"qwen4-35b-a3b"}
 
 
 def _unexempted_vision_speedup(allowed: set[str]) -> list[str]:
@@ -870,8 +889,9 @@ def test_an_unlisted_vision_profile_with_the_speedup_is_caught(mtp_pair, monkeyp
     vision, _ = mtp_pair
     monkeypatch.setitem(llama_cpp.MODEL_SPEC_TYPE, vision, "draft-mtp")
 
-    assert _unexempted_vision_speedup(set()) == [vision]
-    assert _unexempted_vision_speedup({vision}) == []
+    allowed = SPEC_TYPE_WITH_VISION_ALLOWED
+    assert _unexempted_vision_speedup(allowed) == [vision]
+    assert _unexempted_vision_speedup(allowed | {vision}) == []
 
 
 def test_the_vision_speedup_exception_list_is_honest():

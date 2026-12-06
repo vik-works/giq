@@ -214,6 +214,9 @@ class LlamaCppParams(EngineParams):
     # -ub, the physical batch a prompt is processed in. Unset = llama.cpp's.
     ubatch_size: int | None = Field(default=None, ge=1)
     spec_type: Arg | None = None
+    # --spec-draft-n-max: how many tokens the draft proposes per step. Unset =
+    # llama.cpp's default.
+    spec_draft_n_max: int | None = Field(default=None, ge=1, le=64)
     # A Jinja chat template file, resolved like weights.path (relative to
     # GIQ_MODELS_DIR, `~`/absolute as written). Replaces the GGUF's embedded
     # template — a fixed upstream Qwen file, say. Unset = the model's own.
@@ -476,6 +479,14 @@ class Recipe(_Strict):
         return part.path if part is not None else None
 
     @property
+    def draft(self) -> str | None:
+        """llama.cpp's draft model (-md): a small model, or the MTP head some
+        conversions ship as a file of its own; the ``draft`` part's path,
+        unresolved."""
+        part = self.weights.parts.get("draft") if self.weights else None
+        return part.path if part is not None else None
+
+    @property
     def lanes(self) -> int:
         """Concurrent jobs on this recipe's resident lane.
 
@@ -511,3 +522,9 @@ def llamacpp_consistent(recipe: Recipe) -> None:
     # parts, so vision and the projector are declared together.
     if ("vision" in recipe.capabilities) != bool(recipe.mmproj):
         raise ValueError("capability `vision` and weights.parts.mmproj go together")
+    # A draft model only drafts under a speculative --spec-type; without one it
+    # would be loaded into VRAM for nothing.
+    if recipe.draft and not params.spec_type:
+        raise ValueError("weights.parts.draft needs params.spec_type")
+    if params.spec_draft_n_max is not None and not params.spec_type:
+        raise ValueError("params.spec_draft_n_max needs params.spec_type")

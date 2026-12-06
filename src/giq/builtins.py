@@ -87,8 +87,9 @@ def _core() -> Plugin:
                 label="LLM",
                 icon="chat",
                 lane_width=4,
-                # llama.cpp's vision projector.
-                parts=frozenset({"mmproj"}),
+                # llama.cpp's vision projector, and the draft model
+                # speculative decoding runs beside the weights (-md).
+                parts=frozenset({"mmproj", "draft"}),
                 smoke_test=_llm_smoke,
             ),
         ),

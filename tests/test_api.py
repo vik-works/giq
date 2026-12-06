@@ -865,6 +865,22 @@ async def test_both_structured_output_knobs_are_rejected(client: AsyncClient, ch
 
 
 @pytest.mark.asyncio
+async def test_reasoning_effort_reaches_the_engine(client: AsyncClient, chat_completes):
+    """A graded template (Qwen4: off, low, high, xhigh) reads the caller's
+    top-level reasoning_effort; it has to arrive, not be dropped as unknown."""
+    r = await client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "gemma-4-12b",
+            "messages": [{"role": "user", "content": "hi"}],
+            "reasoning_effort": "xhigh",
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert chat_completes["request"].chat_request["reasoning_effort"] == "xhigh"
+
+
+@pytest.mark.asyncio
 async def test_a_plain_request_goes_to_the_engine_whole(client: AsyncClient, chat_completes):
     """Every turn of the conversation reaches the engine, and its answer comes
     back as written: an answer cut off mid-thought says "length", not "stop"."""

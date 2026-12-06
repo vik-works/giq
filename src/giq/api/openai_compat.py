@@ -209,6 +209,18 @@ class ChatCompletionRequest(BaseModel):
         return self
 
 
+def _forward_reasoning_effort(dst: dict, body: dict) -> None:
+    """OpenAI's top-level `reasoning_effort`, passed to the engine as sent.
+
+    Graded templates (Qwen4: off, low, high, xhigh) read it as their effort
+    level; llama-server hands it to the template, and vllm to the renderer.
+    The level names are the template's, so giq checks only that it is a
+    string — an engine that does not know the level says so itself."""
+    effort = body.get("reasoning_effort")
+    if isinstance(effort, str) and effort:
+        dst["reasoning_effort"] = effort
+
+
 def _apply_structured_output(target: dict, request: "ChatCompletionRequest") -> None:
     """Copy structured-output fields onto an engine request, if set.
 
@@ -285,6 +297,7 @@ async def create_chat_completion(
             if isinstance(body.get(key), int):
                 stream_request["reasoning_budget_tokens"] = body[key]
                 break
+        _forward_reasoning_effort(stream_request, body)
         # The loop guard is on by default; a caller that wants the whole thought
         # however long it circles says so here. The worker pops it — it is
         # giq's field, not llama-server's.
@@ -336,6 +349,7 @@ async def create_chat_completion(
         if isinstance(body.get(key), int):
             llm_request["reasoning_budget_tokens"] = body[key]
             break
+    _forward_reasoning_effort(llm_request, body)
     # giq_loop_guard is deliberately NOT forwarded here. It is giq's own
     # field, popped by the worker's streaming loop; the non-streaming
     # worker forwards its request body to llama-server verbatim, so an

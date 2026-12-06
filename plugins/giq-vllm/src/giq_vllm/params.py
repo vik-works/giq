@@ -221,6 +221,10 @@ def vllm_consistent(recipe: Recipe) -> None:
         raise ValueError("a vllm recipe reads one checkpoint directory; it takes no parts")
     if recipe.lane_width is not None:
         raise ValueError("lane_width is derived from params.max_num_seqs for vllm (D8)")
+    if params.trust_remote_code and not recipe.weights.revision:
+        # The checkpoint's Python runs in the engine; unpinned, it is whatever
+        # the repository held when the weights were fetched.
+        raise ValueError("params.trust_remote_code needs weights.revision pinned")
     kv = params.kv_cache_memory_bytes
     if kv is None:
         if recipe.vram.weights_gb is not None or recipe.vram.overhead_gb is not None:

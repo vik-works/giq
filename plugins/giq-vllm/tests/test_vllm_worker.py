@@ -261,10 +261,18 @@ def test_remote_code_and_the_indexer_cache_type_are_opt_in(tmp_path):
     assert "--trust-remote-code" not in cmd
     assert "--attention-config.indexer_kv_dtype" not in cmd
 
-    recipe = make_recipe(weights, "interactive", trust_remote_code=True, indexer_kv_dtype="fp8")
-    cmd = worker_for(recipe).build_command()
+    pinned = doc(weights, "interactive", trust_remote_code=True, indexer_kv_dtype="fp8")
+    pinned["weights"]["revision"] = "7d83fac3c8f038eebf69d6373e332853fb5001a7"
+    cmd = worker_for(Recipe.model_validate(pinned)).build_command()
     assert "--trust-remote-code" in cmd
     assert argv_value(cmd, "--attention-config.indexer_kv_dtype") == "fp8"
+
+
+def test_remote_code_needs_a_pinned_revision(tmp_path):
+    """Unpinned, the code vllm imports is whatever the repository held when
+    the weights were fetched; the recipe is refused when it loads."""
+    with pytest.raises(ValidationError, match="weights.revision"):
+        make_recipe(make_checkpoint(tmp_path), "interactive", trust_remote_code=True)
 
 
 # --- the environment -----------------------------------------------------------------

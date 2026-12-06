@@ -163,7 +163,8 @@ attention kernel), `reasoning` (`on`, `off`, `auto`, or `template` to let the
 chat template decide), `reasoning_budget`, `ubatch_size` (`-ub`, the
 physical batch a prompt is processed in; llama.cpp's compute buffer grows
 with context × this, so a smaller one can be what makes a long context
-fit), `spec_type`,
+fit), `spec_type`, `spec_draft_n_max` (tokens drafted per step, 1–64;
+needs `spec_type`),
 `chat_template_file` (a Jinja file under `GIQ_MODELS_DIR`, replacing the
 GGUF's embedded template; see
 [engines.md](engines.md#chat-templates)), `alias`, `loop_guard`, `ready_timeout` (seconds a
@@ -173,6 +174,7 @@ server that exits while starting fails at once, and its output is in
 or `gpu_memory_utilization`; exactly one), `max_model_len` (required),
 `max_num_seqs`, `max_num_batched_tokens`, `kv_cache_dtype`, `speculative`,
 `enforce_eager`, `reasoning_parser`, `tool_call_parser`,
+`trust_remote_code`, `indexer_kv_dtype`,
 `chat_template_file` (same file rule, replacing the checkpoint's own
 template), `memory_max`, `ready_timeout` — are described in
 [engines.md](engines.md#parameters). The other engines take no parameters
@@ -205,7 +207,7 @@ Without a `path`, a whole repository is loaded from the Hugging Face cache.
 
 | Modality | Main weights | Parts |
 |--------|--------------|-------|
-| `llm` | the GGUF | `mmproj` (llama.cpp's vision projector; `params.mmproj` in an older file is read as this part, with a warning) |
+| `llm` | the GGUF | `mmproj` (llama.cpp's vision projector; `params.mmproj` in an older file is read as this part, with a warning), `draft` (a separate draft model, `-md`, such as an MTP head shipped as its own GGUF; needs `params.spec_type`) |
 | `text2image`, `image_edit` | — | `diffusion`, `text_encoder`, `vae` (required), `lora`, `llm_vision`, `lora_camera` |
 | `ocr` | the snapshot directory | `layout` (engine `transformers`: GLM-OCR's layout model) |
 | `depth` | the snapshot directory | — |

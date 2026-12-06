@@ -317,7 +317,7 @@ BUILTIN_SPECS = [
         "resident_priority": None,
         "vision": False,
         "voices": (),
-        "vram_gb": 30.5,
+        "vram_gb": 30.0,
         "worker": "llm",
     },
     {

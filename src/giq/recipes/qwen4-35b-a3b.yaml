@@ -17,9 +17,11 @@
 # Measured on build 12994.
 #
 # The MTP head drafts two tokens per step (draft-mtp from the `draft` part):
-# 44% of the drafts accepted, 212 against 184 tok/s generating, prefill about
-# 10% slower, 2.1 GB more VRAM at 128k. Unlike Qwen3.8's, the speedup holds
-# with the projector loaded, so one recipe serves vision and the draft.
+# 44% of the drafts accepted, 212 against 184 tok/s generating on short
+# prompts (265 for one caller on ~4k-token analysis answers, four slots),
+# prefill about 10% slower, 2.1 GB more VRAM at 128k. Unlike Qwen3.8's, the
+# speedup holds with the projector loaded, so one recipe serves vision and
+# the draft.
 #
 # Qwen's sampling guidance is temperature 1.0, top_p 0.95, top_k 20;
 # openai_compat always sends a temperature, so only top_k is a request
@@ -29,9 +31,9 @@
 # default; a caller picks another per request with a top-level
 # `reasoning_effort`, which llama-server hands to the template. On a
 # regulation-analysis set and an agentic modelling set xhigh scored the same
-# as high within run-to-run noise and took about 1.5x as long, so the
-# default stays high. enable_thinking false needs effort off: the template
-# refuses the pair "enable_thinking false, effort high" as conflicting.
+# as high, taking ~10% longer on the first and ~1.5x on the second, so the
+# default stays high. enable_thinking false alone turns thinking off; sent
+# with an effort other than off, the template refuses the pair.
 name: qwen4-35b-a3b
 modalities: [llm]
 engine: llama.cpp

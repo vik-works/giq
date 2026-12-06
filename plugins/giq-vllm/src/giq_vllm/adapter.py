@@ -32,7 +32,7 @@ things about the process are not optional:
 
 * **A memory ceiling.** FlashInfer JIT-compiles kernels on first use, one
   ``cicc`` per ninja job at 4-10 GB of RAM each. Uncapped, one such start
-  exhausted a 61 GB desktop and took the session down with it. The server
+  exhausted a 64 GB desktop and took the session down with it. The server
   runs in a transient systemd scope with ``MemoryMax`` and no swap, so the
   kernel's OOM killer can only ever pick the engine; ``MAX_JOBS=2`` keeps a
   compile inside it. ``giq prepare vllm`` builds the big GEMM kernels once,
@@ -914,11 +914,11 @@ class VllmAdapter(ServedLLM):
 # ones from that module under flashinfer.jit.
 #
 # The fused MoE module serves NVFP4 mixture-of-experts checkpoints (Qwen4's
-# experts). It is the largest of them — 97 CUTLASS files — and the one a start
+# experts). It is the largest of them — 96 CUDA and C++ sources — and the one a start
 # cannot afford: the engine already holds its weights' host-side tables (20 GB
 # for Qwen4's n-gram embedding) when it begins compiling. Measured on an RTX
 # 5090: built alone at two jobs inside a 20 GB cap, it finished; started
-# beside a loaded Qwen4 at four jobs, it ran a 61 GB machine out of memory.
+# beside a loaded Qwen4 at four jobs, it ran a 64 GB machine out of memory.
 
 PREPARE_MODULES: dict[int, tuple[str, ...]] = {
     12: (

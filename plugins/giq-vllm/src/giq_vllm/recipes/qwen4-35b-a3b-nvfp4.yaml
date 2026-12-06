@@ -5,18 +5,19 @@
 # Qwen4-35B-A3B for several callers at once: RadixArk's NVFP4 checkpoint
 # (ModelOpt 0.48), the routed experts in NVFP4 with FP8 block scales, the
 # 20.5B-parameter n-gram embedding in FP8, everything else — attention,
-# shared experts, router, embeddings, lm_head, the MTP layer, vision —
-# unchanged BF16. vllm keeps the n-gram table in host memory, so the card
-# holds about 25 GiB of weights.
+# shared experts, router, embeddings, lm_head, the MTP layer, vision — in
+# BF16 (the MTP experts too, which Qwen's FP8 release stores in FP8). vllm
+# keeps the n-gram table in host memory, so the card holds 24 GiB of
+# weights.
 #
 # Checked against Qwen's official FP8 release before use: the 1,256 tensors
-# both keep in BF16 are byte-identical; every routed expert, dequantized,
-# differs from the official one by NVFP4 rounding alone (relative error 0.09
-# ± 0.01, uniform across layers; one rarely routed expert at 0.28, a
-# calibration artefact); the checkpoint's Python tokenizer renders the same
-# token ids as the official one for chat, tool calls and every reasoning
-# effort. Its code runs in the engine (trust_remote_code), so the revision
-# is pinned.
+# neither quantizes are byte-identical; the routed experts, dequantized,
+# differ from the official ones by NVFP4 rounding (relative error 0.09, p99
+# 0.098), all but a few dozen outliers, the worst one expert at 0.28. The
+# n-gram table was requantized to FP8 and not compared. The checkpoint's
+# Python tokenizer renders the same token ids as the official one for chat,
+# tool calls and every reasoning effort. Its code runs in the engine
+# (trust_remote_code), so the revision is pinned.
 #
 # Needs a vllm with Qwen4's renderer and its qwen4 reasoning and tool
 # parsers (vllm PR #71659). No release carries them yet — 0.35.0rc1 was cut
@@ -24,18 +25,19 @@
 # GIQ_VLLM_PYTHON (or `engines: vllm:` in config.yaml) points at an env
 # with a vllm nightly; an older vllm cannot serve it. It also needs
 # FlashInfer's fused MoE kernel, which `giq prepare vllm` builds; started
-# without it, the engine compiles 97 CUTLASS files beside the loaded model.
+# without it, the engine compiles 96 sources beside the loaded model.
 #
 # Text only: served as a language model, the vision tower stays unloaded and
 # the KV pool gains about 0.9 GiB. The llama.cpp recipe qwen4-35b-a3b keeps
 # vision and 256k for a single caller.
 #
 # Measured on an RTX 5090, vllm 0.35.0rc1.dev272, one stream: 287-303 tok/s
-# with MTP drafting two tokens, 167 without — the head is worth +75% here,
-# far more than on llama.cpp. Under parallel load (regulation-analysis
-# requests, ~4k tokens out each, the pool then 110k tokens): 280 tok/s for
+# with MTP drafting two tokens, 167 without — the head is worth +75%. Under
+# parallel load (regulation-analysis requests, ~4k tokens out each; vision
+# loaded and a 110k-token pool then, not this recipe's 151k): 280 tok/s for
 # one caller, 826 in total for four (228 each), 874 for eight, where the
-# pool ran full and first tokens waited 15 s. Answers scored the same at
+# pool ran full and first tokens waited 15 s. llama.cpp's Q4 with its MTP
+# head did 265 tok/s for one caller on the same load. Answers scored the same at
 # every load. An agentic modelling set passed 36/38 and 37/38 tasks, as the
 # official FP8 did.
 name: qwen4-35b-a3b-nvfp4
@@ -52,13 +54,14 @@ weights:
 capabilities: [chat]
 params:
   speculative: {method: mtp, tokens: 2}
-  # Measured at these settings (64k window): weights 24.0 GiB, non-torch
-  # 0.35, CUDA graphs 0.35, 1.19 GiB held for a 4096-token step's
-  # activations — vram.overhead_gb below. A 4.5G pool holds ~170k fp8
-  # tokens (200k in 5.3 GiB), one full 128k request with room beside it,
-  # and fills a 32 GB card to within ~1 GiB.
+  # Measured at these settings but a 64k window: weights 24.0 GiB,
+  # non-torch 0.35, CUDA graphs 0.35, 1.19 GiB held for a 4096-token step's
+  # activations — vram.overhead_gb below. A 4G pool holds ~151k fp8 tokens
+  # (200k in 5.3 GiB), one full 128k request with room beside it. vllm's
+  # start check then wants ~29.5 GiB of a 5090 free, about 1 GiB of slack
+  # on a card that also drives a display.
   max_num_batched_tokens: 4096
-  kv_cache_memory: 4.5G
+  kv_cache_memory: 4G
   max_model_len: 131072
   max_num_seqs: 8
   kv_cache_dtype: fp8

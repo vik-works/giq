@@ -483,7 +483,7 @@ toolkit plays no part — giq points `CUDA_HOME` at the env's `nvidia/cu13`.
 ### Prepare once: `giq prepare vllm`
 
 FlashInfer's NVFP4 and FP8 GEMM modules, and the fused MoE module NVFP4
-mixture-of-experts checkpoints run on (97 CUTLASS files), take minutes to
+mixture-of-experts checkpoints run on (96 sources), take minutes to
 build and more than 20 GB of RAM, and vllm would build them inside the first
 start — next to a model already loaded, whose host-side tables (Qwen4's
 20 GB n-gram embedding) leave the compile no room. Build them ahead of time,
